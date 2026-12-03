@@ -1,0 +1,10 @@
+{
+  "name": "payments-api-vulnerable",
+  "version": "9.9.9",
+  "private": true,
+  "description": "Intentionally vulnerable build input. Used only to prove the pipeline's CVE gate blocks before push.",
+  "main": "server.js",
+  "dependencies": {
+    "ejs": "3.1.6"
+  }
+}

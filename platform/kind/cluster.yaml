@@ -1,0 +1,17 @@
+# Single-node kind cluster sized for the demo.
+#
+# Port 30500 is mapped from the host into the node so that `docker push` from the
+# demo host reaches the in-cluster registry through its NodePort. The image
+# reference used inside the cluster is the registry's in-cluster DNS name
+# (registry.registry.svc.cluster.local:5000); containerd on the node is pointed at
+# this NodePort by scripts/cluster.sh, so the node never needs to resolve that name.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: supply-chain
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30500
+        hostPort: 30500
+        listenAddress: "127.0.0.1"
+        protocol: TCP

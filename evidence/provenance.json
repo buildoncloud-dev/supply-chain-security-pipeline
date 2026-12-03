@@ -1,0 +1,76 @@
+{
+  "buildDefinition": {
+    "buildType": "https://github.com/example/supply-chain-security-pipeline/buildtype/docker-buildx@v1",
+    "externalParameters": {
+      "source": {
+        "uri": "git+https://github.com/example/supply-chain-security-pipeline",
+        "digest": {
+          "gitCommit": "unknown"
+        },
+        "ref": "refs/heads/main"
+      },
+      "image": {
+        "repository": "localhost:30500/payments-api",
+        "tag": "1.0.0",
+        "digest": "sha256:1997f4580c87922fce880127d2ee1d1abbe27d06a1f538e45f388b0b7a0181ac"
+      },
+      "buildConfig": {
+        "dockerfile": "app/Dockerfile",
+        "buildArgs": [
+          "VERSION",
+          "COMMIT",
+          "BUILD_DATE"
+        ],
+        "platform": "linux/amd64",
+        "buildxProvenance": false
+      }
+    },
+    "internalParameters": {
+      "github": {
+        "eventName": "workflow_dispatch",
+        "runner": "Linux",
+        "runnerImage": "local",
+        "workflow": "example/supply-chain-security-pipeline/.github/workflows/secure-supply-chain.yaml@refs/heads/main",
+        "runId": "local",
+        "runAttempt": "1"
+      }
+    },
+    "resolvedDependencies": [
+      {
+        "uri": "git+https://github.com/example/supply-chain-security-pipeline",
+        "digest": {
+          "gitCommit": "unknown"
+        },
+        "name": "refs/heads/main"
+      },
+      {
+        "uri": "localhost:30500/payments-api@sha256:sbom",
+        "digest": {
+          "sha256": "9db3d1fe5bfcb6f978185253165824fe635e01d25bf8b0f3151df04fccfa23ab"
+        },
+        "name": "evidence/sbom.spdx.json"
+      }
+    ]
+  },
+  "runDetails": {
+    "builder": {
+      "id": "example/supply-chain-security-pipeline/.github/workflows/secure-supply-chain.yaml@refs/heads/main",
+      "version": {
+        "cosign": "v2.6.5"
+      }
+    },
+    "metadata": {
+      "invocationId": "https://github.com/example/supply-chain-security-pipeline/actions/runs/local/attempts/1",
+      "startedOn": "2026-11-01T17:40:34Z",
+      "finishedOn": "2026-11-01T17:41:34Z"
+    },
+    "byproducts": [
+      {
+        "name": "evidence/sbom.spdx.json",
+        "digest": {
+          "sha256": "9db3d1fe5bfcb6f978185253165824fe635e01d25bf8b0f3151df04fccfa23ab"
+        }
+      }
+    ]
+  }
+}

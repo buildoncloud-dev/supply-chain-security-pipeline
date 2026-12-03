@@ -1,0 +1,34 @@
+# gitleaks configuration.
+#
+# The default ruleset is kept and extended rather than replaced: `[extend]`
+# means new upstream rules arrive with a gitleaks upgrade, so the config does
+# not silently rot.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "payments-api-internal-token"
+description = "Internal service tokens are prefixed psk_ and must never be committed"
+regex = '''\bpsk_(?:live|test)_[0-9a-zA-Z]{24,}\b'''
+keywords = ["psk_"]
+tags = ["key", "internal"]
+
+[[rules]]
+id = "cosign-private-key"
+description = "cosign private keys must never be committed"
+regex = '''-----BEGIN ENCRYPTED (?:SIGSTORE|COSIGN) PRIVATE KEY-----'''
+tags = ["key", "signing"]
+
+[allowlist]
+description = "Documented non-secrets"
+# Docs quote the shape of a key without containing one; these paths are
+# documentation only and are reviewed when changed.
+paths = [
+  '''docs/keyless-signing\.md''',
+]
+# Test fixtures use obviously fake values. Anything matching here is a constant
+# used to prove the scanner works, not a credential.
+regexes = [
+  '''psk_test_EXAMPLEONLY[a-zA-Z0-9]{13}''',
+]

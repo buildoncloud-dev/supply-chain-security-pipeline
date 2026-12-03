@@ -1,0 +1,82 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-signed-and-attested
+  annotations:
+    policies.kyverno.io/title: Verify image signature and attestations (local key)
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Admits only images signed by the holders of a specific cosign keypair and
+      carrying an SPDX SBOM attestation plus a SLSA v1.0 provenance attestation.
+      Used for the offline demo because keyless signing needs a public OIDC issuer.
+spec:
+  validationFailureAction: Enforce
+  background: false
+  webhookTimeoutSeconds: 30
+  failurePolicy: Fail
+  rules:
+    - name: verify-signature-and-attestations
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - payments
+      verifyImages:
+        - imageReferences:
+            - "registry.registry.svc.cluster.local:5000/payments-api*"
+          failureAction: Enforce
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keys:
+                    secret:
+                      # Must live in the Kyverno namespace and contain the key
+                      # `cosign.pub`; the cluster script creates it from the
+                      # generated keypair.
+                      name: cosign-public-key
+                      namespace: kyverno
+                    rekor:
+                      # Waived for the offline demo: the demo host has no reason
+                      # to publish signatures to a public transparency log, and
+                      # requiring one would make the demo depend on the internet.
+                      # Keyless mode (CI) does not waive this.
+                      ignoreTlog: true
+          attestations:
+            # Each attestation carries its own attestors. Relying on the
+            # rule-level attestors did not work here: Kyverno reported
+            # "no matching attestations: empty key" and rejected a correctly
+            # attested image.
+            - type: https://spdx.dev/Document
+              attestors:
+                - entries:
+                    - keys:
+                        secret:
+                          name: cosign-public-key
+                          namespace: kyverno
+                        rekor:
+                          ignoreTlog: true
+              conditions:
+                - all:
+                    - key: "{{ spdxVersion }}"
+                      operator: Equals
+                      value: "SPDX-2.3"
+            - type: https://slsa.dev/provenance/v1
+              attestors:
+                - entries:
+                    - keys:
+                        secret:
+                          name: cosign-public-key
+                          namespace: kyverno
+                        rekor:
+                          ignoreTlog: true
+              conditions:
+                - all:
+                    - key: "{{ buildDefinition.buildType }}"
+                      operator: Equals
+                      value: "https://github.com/example/supply-chain-security-pipeline/buildtype/docker-buildx@v1"

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payments
+  labels:
+    # Enforcement here is the cluster's built-in backstop, not the primary
+    # control: it stops privileged/hostPath/hostNamespace pods before Kyverno
+    # ever sees them. It stays at "baseline" on purpose so that the demo's
+    # root-user pod actually reaches the Kyverno rule that is meant to reject it;
+    # promote to "restricted" once the Kyverno policy set is trusted to carry
+    # the finer-grained rules.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

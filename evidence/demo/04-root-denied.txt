@@ -1,0 +1,7 @@
+Warning: would violate PodSecurity "restricted:latest": runAsUser=0 (pod and container "payments-api" must not set runAsUser=0)
+Error from server: error when creating "demo/workloads/root-denied.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
+
+resource Deployment/payments/payments-api-root was blocked due to the following policies 
+
+restrict-container-privileges:
+  autogen-deny-root-uid-and-privileged: Containers may not set runAsUser=0 or runAsNonRoot=false, and may not be privileged. 0 is the root UID regardless of how it is spelled.

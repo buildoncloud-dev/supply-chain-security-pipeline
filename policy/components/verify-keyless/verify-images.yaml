@@ -1,0 +1,92 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-signed-and-attested
+  annotations:
+    policies.kyverno.io/title: Verify image signature and attestations (keyless)
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Admits only images whose signature was produced by the named GitHub Actions
+      workflow on the named ref, and which carry both an SPDX SBOM attestation and
+      a SLSA v1.0 provenance attestation. Verification is keyless: the trust anchor
+      is Fulcio's CA plus the OIDC issuer, and the Rekor transparency log must
+      contain the entry (ignoreTlog is false by default).
+spec:
+  validationFailureAction: Enforce
+  background: false
+  webhookTimeoutSeconds: 30
+  # Fail closed: if Kyverno cannot be reached, the pod is not admitted.
+  failurePolicy: Fail
+  rules:
+    - name: verify-signature-and-attestations
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - payments
+      verifyImages:
+        # READ THIS BEFORE DEPLOYING: this reference must match YOUR registry
+        # path, e.g. ghcr.io/<your-owner>/payments-api*. Kyverno does not
+        # evaluate a verifyImages rule whose imageReferences do not match, and
+        # that failure is silent -- unsigned images are simply admitted. The
+        # workflow publishes to ghcr.io/${{ github.repository_owner }}/payments-api,
+        # so a fork with a different owner must edit this line. See
+        # docs/keyless-signing.md, "Reproducing it end to end", step 5.
+        - imageReferences:
+            - "ghcr.io/example/payments-api*"
+          failureAction: Enforce
+          # Rewrite the tag to the verified digest, so what runs is exactly what
+          # was verified rather than whatever the tag points at later.
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    # Exact workflow + ref. A wildcard here would let any
+                    # workflow in the org sign an admissible image.
+                    subject: "https://github.com/example/supply-chain-security-pipeline/.github/workflows/secure-supply-chain.yaml@refs/heads/main"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: https://rekor.sigstore.dev
+                    ctlog:
+                      ignoreSCT: false
+          attestations:
+            # Each attestation repeats its attestors. On the local-key overlay,
+            # relying on the rule-level attestors produced "no matching
+            # attestations: empty key" against a correctly attested image, so the
+            # same explicit form is used here rather than assuming inheritance.
+            - type: https://spdx.dev/Document
+              attestors:
+                - entries:
+                    - keyless:
+                        subject: "https://github.com/example/supply-chain-security-pipeline/.github/workflows/secure-supply-chain.yaml@refs/heads/main"
+                        issuer: "https://token.actions.githubusercontent.com"
+                        rekor:
+                          url: https://rekor.sigstore.dev
+                        ctlog:
+                          ignoreSCT: false
+              conditions:
+                - all:
+                    - key: "{{ spdxVersion }}"
+                      operator: Equals
+                      value: "SPDX-2.3"
+            - type: https://slsa.dev/provenance/v1
+              attestors:
+                - entries:
+                    - keyless:
+                        subject: "https://github.com/example/supply-chain-security-pipeline/.github/workflows/secure-supply-chain.yaml@refs/heads/main"
+                        issuer: "https://token.actions.githubusercontent.com"
+                        rekor:
+                          url: https://rekor.sigstore.dev
+                        ctlog:
+                          ignoreSCT: false
+              conditions:
+                - all:
+                    - key: "{{ buildDefinition.buildType }}"
+                      operator: Equals
+                      value: "https://github.com/example/supply-chain-security-pipeline/buildtype/docker-buildx@v1"

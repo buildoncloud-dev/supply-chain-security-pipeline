@@ -1,0 +1,10 @@
+# Keyless mode: the identity is the GitHub Actions workload, not a key.
+#
+# This is the overlay that matches what CI actually produces. The subject is the
+# workflow file path plus the git ref, so a fork, a different branch, or a
+# different workflow in the same repo cannot produce an admissible image.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - verify-images.yaml

@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Keyless production shape: identity = GitHub Actions OIDC workload.
+resources:
+  - ../../base
+
+components:
+  - ../../components/verify-keyless

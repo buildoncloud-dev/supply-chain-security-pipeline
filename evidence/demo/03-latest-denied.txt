@@ -1,0 +1,6 @@
+Error from server: error when creating "demo/workloads/latest-denied.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
+
+resource Deployment/payments/payments-api-latest was blocked due to the following policies 
+
+disallow-latest-tag:
+  autogen-deny-latest-and-untagged: 'Image must be pinned to an immutable reference: a non-latest tag or a digest. ''latest'' and untagged references are rejected.'

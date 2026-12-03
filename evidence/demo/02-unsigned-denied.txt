@@ -1,0 +1,6 @@
+Error from server: error when creating "demo/workloads/unsigned-denied.yaml": admission webhook "mutate.kyverno.svc-fail" denied the request: 
+
+resource Deployment/payments/payments-api-unsigned was blocked due to the following policies 
+
+verify-signed-and-attested:
+  autogen-verify-signature-and-attestations: 'failed to verify image registry.registry.svc.cluster.local:5000/payments-api:9.9.9-unsigned: .attestors[0].entries[0].keys: no signatures found'

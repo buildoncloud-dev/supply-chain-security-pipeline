@@ -1,0 +1,11 @@
+# Local-key mode: the demo path, for environments without a GitHub OIDC issuer.
+#
+# Same rule shape as the keyless overlay. Only the trust anchor changes: an
+# explicit public key held in a Secret in the Kyverno namespace. This is
+# deliberately *not* a weaker check hidden behind the same policy name -- it is a
+# separate overlay, so nobody can deploy this and believe they got keyless.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - verify-images.yaml

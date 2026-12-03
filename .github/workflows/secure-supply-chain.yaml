@@ -1,0 +1,343 @@
+name: secure-supply-chain
+
+# Trust is produced here and consumed by the Kyverno policies in policy/.
+# Every stage either blocks the build or emits an artifact that admission
+# control later demands, so nothing in this file is decorative.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Default to no write access; each job raises only what it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/payments-api
+  COSIGN_VERSION: v2.6.5
+  SYFT_VERSION: v1.55.0
+  TRIVY_VERSION: v0.76.1
+  GITLEAKS_VERSION: v8.30.1
+  CHECKOV_VERSION: "3.2.329"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Stage 1: secrets. Runs on full history, because a secret removed in a later
+  # commit is still a leaked secret.
+  # ---------------------------------------------------------------------------
+  secret-scan:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: gitleaks ${{ env.GITLEAKS_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 \
+            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz" \
+            -o /tmp/gitleaks.tgz
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          install -m 0755 /tmp/gitleaks "$HOME/.local/bin/gitleaks"
+
+      - name: Scan full history and the working tree
+        run: |
+          set -euo pipefail
+          # exit-code 1 makes any finding fail the job; --redact keeps secret
+          # values out of the logs.
+          gitleaks detect \
+            --source . \
+            --config ci/gitleaks.toml \
+            --redact \
+            --exit-code 1 \
+            --report-format sarif \
+            --report-path gitleaks-report.sarif \
+            --verbose
+          gitleaks dir . \
+            --config ci/gitleaks.toml \
+            --redact \
+            --exit-code 1
+
+      - name: Upload findings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gitleaks-sarif
+          path: gitleaks-report.sarif
+          if-no-files-found: ignore
+
+      - name: Publish to code scanning
+        if: always() && hashFiles('gitleaks-report.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: gitleaks-report.sarif
+          category: gitleaks
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: infrastructure as code. Catches the misconfigurations that would
+  # otherwise be deployed by a "successful" build.
+  # ---------------------------------------------------------------------------
+  iac-scan:
+    name: iac scan (checkov)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install checkov ${{ env.CHECKOV_VERSION }}
+        run: pip install --disable-pip-version-check "checkov==${CHECKOV_VERSION}"
+
+      - name: Scan Kubernetes manifests, Dockerfile and workflows
+        run: |
+          set -euo pipefail
+          # Framework selection is explicit so a checkov upgrade cannot silently
+          # start scanning (or stop scanning) a different surface.
+          checkov \
+            --directory policy \
+            --directory platform \
+            --directory demo \
+            --file app/Dockerfile \
+            --framework kubernetes,dockerfile,github_actions \
+            --config-file ci/checkov.yaml \
+            --output cli \
+            --output sarif \
+            --output-file-path console,checkov.sarif
+
+      - name: Upload findings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: checkov-sarif
+          path: checkov.sarif
+          if-no-files-found: warn
+
+      - name: Publish to code scanning
+        if: always() && hashFiles('checkov.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: build, gate on vulnerabilities, sign keyless, attest.
+  # Nothing is pushed until the image has passed the vulnerability gate.
+  # ---------------------------------------------------------------------------
+  build-sign-attest:
+    name: build, scan, sign, attest
+    needs: [secret-scan, iac-scan]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push image + signature/attestation artifacts to GHCR
+      id-token: write # keyless signing: OIDC token exchanged at Fulcio
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Install cosign ${{ env.COSIGN_VERSION }}
+        uses: sigstore/cosign-installer@v4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Log in to GHCR
+        # Forks get no OIDC token and no package write, so publish steps are
+        # gated on non-PR events.
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-,format=long
+
+      - name: Build image
+        id: build
+        run: |
+          set -euo pipefail
+          # buildx provenance is disabled on purpose: the pipeline generates its
+          # own SLSA provenance and a plain manifest keeps the digest that gets
+          # signed equal to the digest that gets pushed.
+          docker buildx build \
+            --file app/Dockerfile \
+            --tag "${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}" \
+            --build-arg "VERSION=${GITHUB_REF_NAME}" \
+            --build-arg "COMMIT=${GITHUB_SHA}" \
+            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --provenance=false \
+            --sbom=false \
+            --load \
+            --metadata-file /tmp/build-meta.json \
+            app
+          digest="$(python3 -c 'import json;print(json.load(open("/tmp/build-meta.json"))["containerimage.digest"])')"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "built ${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA} as ${digest}"
+
+      - name: Generate SBOM (SPDX + CycloneDX)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 \
+            "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_amd64.tar.gz" \
+            -o /tmp/syft.tgz
+          tar -xzf /tmp/syft.tgz -C /tmp syft
+          install -m 0755 /tmp/syft "$HOME/.local/bin/syft"
+          image="${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}"
+          syft scan "docker:${image}" -o spdx-json=sbom.spdx.json -o cyclonedx-json=sbom.cdx.json
+          echo "packages: $(jq '.packages | length' sbom.spdx.json)"
+
+      - name: Vulnerability gate (fail on CRITICAL)
+        # Runs before any push: a vulnerable image never reaches the registry.
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 \
+            "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz" \
+            -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          install -m 0755 /tmp/trivy "$HOME/.local/bin/trivy"
+          image="${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}"
+          # exit-code 1 + severity CRITICAL = the gate. HIGH findings are
+          # reported but do not block; see docs/threat-model.md for the rationale.
+          trivy image \
+            --severity CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed=false \
+            --format table \
+            --output trivy-image.txt \
+            "${image}"
+          trivy image \
+            --severity CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed=false \
+            --format cyclonedx \
+            --output trivy-image.cdx.json \
+            "${image}"
+
+      - name: Scan the Dockerfile itself
+        run: |
+          set -euo pipefail
+          trivy config \
+            --exit-code 1 \
+            --severity CRITICAL,HIGH \
+            --format table \
+            app/Dockerfile
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          image="${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}"
+          docker push "${image}"
+          # The digest signed below must be the digest the registry holds.
+          docker buildx imagetools inspect "${image}" | head -3
+
+      - name: Sign image digest (keyless)
+        id: sign
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          ref="${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+          # --yes skips the interactive confirmation. In CI cosign takes the
+          # OIDC token from the runner, gets a short-lived cert from Fulcio and
+          # writes the signature to the transparency log (Rekor).
+          cosign sign --yes "${ref}"
+          echo "signed ${ref}"
+
+      - name: Attest SBOM (SPDX)
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cosign attest --yes \
+            --type spdxjson \
+            --predicate sbom.spdx.json \
+            "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+
+      - name: Attest SLSA provenance
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 ci/provenance/generate.py \
+            --image "${REGISTRY}/${IMAGE_NAME}" \
+            --digest "${DIGEST}" \
+            --output provenance.json
+          cosign attest --yes \
+            --type slsaprovenance1 \
+            --predicate provenance.json \
+            "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+
+      - name: Self-verify signature and attestations
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          ref="${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+          cosign verify \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/secure-supply-chain.yaml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${ref}"
+          cosign verify-attestation \
+            --type spdxjson \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/secure-supply-chain.yaml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${ref}"
+          cosign verify-attestation \
+            --type slsaprovenance1 \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/secure-supply-chain.yaml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${ref}"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: supply-chain-evidence
+          path: |
+            sbom.spdx.json
+            sbom.cdx.json
+            trivy-image.txt
+            trivy-image.cdx.json
+            provenance.json
+          if-no-files-found: ignore

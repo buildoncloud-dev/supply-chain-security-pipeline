@@ -1,0 +1,103 @@
+
+[1m== stage: build localhost:30500/payments-api:9.9.9-unsigned[0m
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.51kB 0.0s done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 ...
+
+#3 [auth] docker/dockerfile:pull token for registry-1.docker.io
+#3 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 DONE 1.7s
+
+#4 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#4 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.0s done
+#4 CACHED
+
+#5 [internal] load metadata for docker.io/library/golang:1.24-alpine
+#5 ...
+
+#6 [internal] load metadata for gcr.io/distroless/static-debian12:nonroot
+#6 DONE 0.7s
+
+#7 [auth] library/golang:pull token for registry-1.docker.io
+#7 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/library/golang:1.24-alpine
+#5 DONE 1.5s
+
+#8 [internal] load .dockerignore
+#8 transferring context: 2B 0.0s done
+#8 DONE 0.0s
+
+#9 [internal] load build context
+#9 DONE 0.0s
+
+#10 [build 1/6] FROM docker.io/library/golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191
+#10 resolve docker.io/library/golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 0.1s done
+#10 DONE 0.1s
+
+#11 [stage-1 1/2] FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+#11 resolve gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab 0.1s done
+#11 DONE 0.1s
+
+#9 [internal] load build context
+#9 transferring context: 86B 0.0s done
+#9 DONE 0.1s
+
+#12 [build 2/6] WORKDIR /src
+#12 CACHED
+
+#13 [build 3/6] COPY go.mod ./
+#13 CACHED
+
+#14 [build 4/6] RUN go mod download
+#14 CACHED
+
+#15 [build 5/6] COPY *.go ./
+#15 CACHED
+
+#16 [build 6/6] RUN CGO_ENABLED=0 GOOS=linux go build         -trimpath         -ldflags="-s -w -X main.version=9.9.9-unsigned -X main.commit=local -X main.buildDate=2026-11-01T18:11:24Z"         -o /out/payments-api .     && go test ./...
+#16 12.74 ok  	github.com/example/payments-api	0.002s
+#16 DONE 12.9s
+
+#11 [stage-1 1/2] FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+#11 CACHED
+
+#17 [stage-1 2/2] COPY --from=build /out/payments-api /usr/local/bin/payments-api
+#17 DONE 0.1s
+
+#18 exporting to image
+#18 exporting layers
+#18 exporting layers 0.4s done
+#18 exporting manifest sha256:d367aef2e6633ecd1b2cbe321d7546b447b2c1c2715b83f964effe40b601d1fe 0.0s done
+#18 exporting config sha256:f938600a3ab4468c842a3236a706c0b7503b7735b456bfbf6346c59e905811a9 0.0s done
+#18 naming to localhost:30500/payments-api:9.9.9-unsigned done
+#18 unpacking to localhost:30500/payments-api:9.9.9-unsigned 0.1s done
+#18 DONE 0.5s
+local image id: sha256:d367aef2e6633ecd1b2cbe321d7546b447b2c1c2715b83f964effe40b601d1fe
+
+[1m== stage: push[0m
+[2m$ docker push localhost:30500/payments-api:9.9.9-unsigned[0m
+The push refers to repository [localhost:30500/payments-api]
+bf7a4185f015: Layer already exists
+990a9c434e5e: Layer already exists
+2780920e5dbf: Layer already exists
+7c12895b777b: Layer already exists
+52630fc75a18: Layer already exists
+3214acf345c0: Layer already exists
+dd64bf2dd177: Layer already exists
+a5789fc40e82: Layer already exists
+39dc083afc39: Layer already exists
+b839dfae01f6: Layer already exists
+dcaa5a89b0cc: Layer already exists
+96ed2737ae31: Layer already exists
+a93d893ae5ba: Pushed
+9.9.9-unsigned: digest: sha256:d367aef2e6633ecd1b2cbe321d7546b447b2c1c2715b83f964effe40b601d1fe size: 2747
+manifest digest: sha256:d367aef2e6633ecd1b2cbe321d7546b447b2c1c2715b83f964effe40b601d1fe
+registry still serves the digest our push produced

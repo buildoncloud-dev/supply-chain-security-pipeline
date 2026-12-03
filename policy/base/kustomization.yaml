@@ -1,0 +1,12 @@
+# Base: the mode-independent half of the policy set.
+#
+# The signature/attestation rule lives in a kustomize component instead, because
+# it is the only rule whose *identity* differs between keyless CI signing and the
+# local-key demo. Tag and root rules are identical in both modes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - 20-disallow-latest.yaml
+  - 30-disallow-root.yaml

@@ -1,0 +1,51 @@
+# Scenario 3: a signed image referenced by a mutable tag.
+#
+# This digest is signed and does carry both attestations, so signature
+# verification succeeds. The only violation is the tag: :latest can be re-pointed
+# at a different digest after admission, which would break the binding between
+# what was verified and what actually runs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api-latest
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: payments-api-latest
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api-latest
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api-latest
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments-api
+          image: registry.registry.svc.cluster.local:5000/payments-api:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

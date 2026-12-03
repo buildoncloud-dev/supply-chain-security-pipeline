@@ -1,0 +1,70 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-container-privileges
+  annotations:
+    policies.kyverno.io/title: Deny root and privileged containers
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      A signed image that runs as root is still a signed root container. This rule
+      requires an explicit non-root contract at both pod and container level,
+      blocks UID 0 in any form, and forbids privilege escalation so a setuid
+      binary inside the image cannot regain root at runtime.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-explicit-non-root
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - payments
+      validate:
+        message: >-
+          Pods must declare spec.securityContext.runAsNonRoot=true, and every
+          container must set runAsNonRoot=true,
+          allowPrivilegeEscalation=false and drop ALL capabilities.
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  runAsNonRoot: true
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop:
+                      - ALL
+
+    - name: deny-root-uid-and-privileged
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - payments
+      validate:
+        message: >-
+          Containers may not set runAsUser=0 or runAsNonRoot=false, and may not
+          be privileged. 0 is the root UID regardless of how it is spelled.
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.[containers, initContainers][].securityContext.runAsUser }}"
+                operator: AnyIn
+                value:
+                  - 0
+              - key: "{{ request.object.spec.[containers, initContainers][].securityContext.runAsNonRoot }}"
+                operator: AnyIn
+                value:
+                  - false
+              - key: "{{ request.object.spec.[containers, initContainers][].securityContext.privileged }}"
+                operator: AnyIn
+                value:
+                  - true

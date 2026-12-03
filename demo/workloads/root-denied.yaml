@@ -1,0 +1,51 @@
+# Scenario 4: a properly signed, properly tagged image that runs as root.
+#
+# Signature and attestation checks pass; the pod is still rejected, because a
+# signed image is not the same thing as a safe container. runAsUser 0 is spelled
+# out explicitly here: it is the most common way root sneaks back in, usually by
+# copying a securityContext from an older manifest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api-root
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: payments-api-root
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api-root
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api-root
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The violation: UID 0 is root, whatever runAsNonRoot claims.
+        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments-api
+          image: registry.registry.svc.cluster.local:5000/payments-api:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

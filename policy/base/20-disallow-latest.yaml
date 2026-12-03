@@ -1,0 +1,45 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow mutable image tags
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      A mutable tag defeats every other control in this repo. Signatures and SBOM
+      attestations are bound to a digest, so an image referenced only by tag can
+      be re-pointed at a different digest between the policy check and the pull.
+      Untagged references are worse: they resolve to :latest at pull time.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: deny-latest-and-untagged
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - payments
+      validate:
+        message: >-
+          Image must be pinned to an immutable reference: a non-latest tag or a
+          digest. 'latest' and untagged references are rejected.
+        deny:
+          conditions:
+            # Kyverno resolves an untagged reference to :latest when it parses
+            # the image, so this single condition covers both the explicit
+            # ':latest' and the bare 'repo/image' form. Verified against a real
+            # untagged manifest in docs/results.md.
+            any:
+              - key: "{{ images.containers.*.tag }}"
+                operator: AnyIn
+                value:
+                  - latest
+              - key: "{{ images.initContainers.*.tag }}"
+                operator: AnyIn
+                value:
+                  - latest

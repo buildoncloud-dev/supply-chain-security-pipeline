@@ -1,0 +1,13 @@
+# Generated keystore material; never commit.
+# evidence/ IS committed: SBOM, provenance and demo transcripts are the proof.
+keys/
+cosign.key
+cosign.pub
+*.sig
+*.att
+*.sarif
+
+# Local tool state
+.tools/
+__pycache__/
+.DS_Store

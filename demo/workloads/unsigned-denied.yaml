@@ -1,0 +1,50 @@
+# Scenario 2: correct in every way except that nobody signed it.
+#
+# The tag was pushed straight to the registry, bypassing the pipeline -- which is
+# exactly the situation the admission policy exists for. Security context is
+# deliberately valid so the only failing control is signature verification.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api-unsigned
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: payments-api-unsigned
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api-unsigned
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api-unsigned
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments-api
+          image: registry.registry.svc.cluster.local:5000/payments-api:9.9.9-unsigned
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
